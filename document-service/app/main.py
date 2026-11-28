@@ -11,7 +11,7 @@ from .database import Base, make_database
 from .db_models import DocumentDB
 from .repository import DocumentRepository
 from .cache import DocumentCache
-
+from .eureka import create_eureka_client
 
 class Document(BaseModel):
     id: str = Field(min_length=1)
@@ -33,6 +33,7 @@ def create_app(
     database_url: str = "sqlite:///./document-service/app.db",
     redis_client: Redis | None = None,
     cache_ttl: int = 60,
+    eureka_client=None,
 ) -> FastAPI:
 
     engine, session_factory = make_database(database_url)
@@ -46,17 +47,28 @@ def create_app(
         )
 
     cache = DocumentCache(redis_client, ttl=cache_ttl)
-    
+
+    if eureka_client is None:
+        eureka_client = create_eureka_client(
+            "DOCUMENT-SERVICE",
+            8000,
+        )
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         Base.metadata.create_all(bind=engine)
 
-        yield
+        app.state.eureka_client = eureka_client
 
-        engine.dispose()
+        try:
+            await eureka_client.start()
+            yield
+        finally:
+            await eureka_client.stop()
+            engine.dispose()
 
-        if owns_redis_client:
-            redis_client.close()
+            if owns_redis_client:
+                redis_client.close()
 
     app = FastAPI(
         title="Document Service",

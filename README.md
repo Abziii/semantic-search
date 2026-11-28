@@ -64,31 +64,40 @@ The `documents` table stores the document records. The `id` field is the primary
 
 ## 4. Microservice Architecture
 
-The Document Service is one component of a planned microservice-based Semantic Search application.
+The Semantic Search application follows a microservice-based architecture. Each service has a separate responsibility and exposes its functionality through a REST API.
 
-### 4.1 Planned Services
+### 4.1 Implemented Services
 
 | Service | Responsibilities | Main data |
 |---|---|---|
-| Document Service | Stores and retrieves documents | Document records |
-| Embedding Service | Converts text into numerical vectors | Generated embeddings |
+| Document Service | Stores, validates and retrieves documents | Document records |
+| Embedding Service | Converts text into numerical vector representations | Generated embeddings |
 
-The Document Service owns the source document records. The Embedding Service processes text and returns vector representations but does not own document records.
+The Document Service is the source of truth for document records.
 
-### 4.2 Planned Communication Contract
+The Embedding Service retrieves document text when needed, generates embeddings and returns numerical vectors. It does not store documents or persist generated embeddings.
 
-The planned communication between these services will use REST over HTTP with JSON.
+### 4.2 Service-to-Service Communication
+
+The services communicate using REST over HTTP with JSON.
 
 | Caller | Target | Operation | Purpose |
 |---|---|---|---|
-| Embedding Service | Document Service | GET /documents/{id} | Retrieve document text when needed |
-| Embedding Service | Document Service | GET /documents | Retrieve available documents for processing |
+| Embedding Service | Document Service | GET /documents/{document_id} | Retrieve document text for embedding generation |
 
-The actual service-to-service integration will be implemented in a later development stage.
+The communication uses Eureka service discovery. The Embedding Service addresses the Document Service by its logical service name (`DOCUMENT-SERVICE`) instead of relying on a hardcoded service URL.
 
-### 4.3 Current Document Service Architecture
+The implemented integration is available through:
 
-The current implementation uses the following components:
+```http
+POST /embed-document/{document_id}
+```
+
+The Embedding Service retrieves the requested document, extracts its text, generates an embedding and returns the vector representation.
+
+### 4.3 Document Service Architecture
+
+The Document Service uses the following components:
 
 - FastAPI handles HTTP requests and responses.
 - Pydantic validates API data.
@@ -97,68 +106,62 @@ The current implementation uses the following components:
 - SQLite stores persistent document records.
 - DocumentCache handles cache operations.
 - Redis stores cached document data.
+- py-eureka-client registers the service with Eureka.
 
-```mermaid
-flowchart TD
-    Client[API Client / Swagger UI]
-    API[Document Service - FastAPI]
-    Model[Pydantic Document Model]
-    Repository[Document Repository]
-    ORM[SQLAlchemy ORM]
-    Database[(SQLite Database)]
-    Cache[Document Cache]
-    Redis[(Redis)]
+### 4.4 Embedding Service Architecture
 
-    Client -->|HTTP / JSON| API
-    API --> Model
-    API --> Repository
-    Repository --> ORM
-    ORM --> Database
-    API --> Cache
-    Cache --> Redis
-```
+The Embedding Service uses the following components:
 
-### 4.4 Planned Microservices Architecture
+- FastAPI exposes the embedding API.
+- Sentence Transformers loads and executes the embedding model.
+- `all-MiniLM-L6-v2` generates 384-dimensional vectors.
+- py-eureka-client registers the service with Eureka.
+- Eureka service discovery locates the Document Service.
 
-```mermaid
-flowchart TD
-    User[User]
-    Gateway[API Gateway]
-    Search[Search Service]
-    Embedding[Embedding Service]
-    Document[Document Service]
+The embedding model is loaded during application startup and reused for subsequent requests.
 
-    User --> Gateway
-    Gateway --> Search
-    Search --> Embedding
-    Search --> Document
-```
+### 4.5 Service Discovery
 
-### 4.5 Document Creation Flow
+Eureka acts as a service registry.
+
+Both services register themselves with Eureka:
+
+| Service | Logical name | Port |
+|---|---|---|
+| Document Service | DOCUMENT-SERVICE | 8000 |
+| Embedding Service | EMBEDDING-SERVICE | 8001 |
+
+The Embedding Service uses Eureka to locate the Document Service when processing a document by its identifier.
+
+### 4.6 Implemented Communication Flow
 
 ```mermaid
 sequenceDiagram
     participant Client
-    participant Service as Document Service
-    participant Repository
-    participant DB as SQLite
+    participant Embedding as Embedding Service
+    participant Eureka
+    participant Document as Document Service
 
-    Client->>Service: POST /documents
-    Service->>Service: Validate document
-    Service->>Repository: Check ID and duplicate text
-    Repository->>DB: Read existing documents
-    DB-->>Repository: Existing records
-
-    alt Valid document
-        Service->>Repository: Create document
-        Repository->>DB: INSERT and COMMIT
-        DB-->>Repository: Saved document
-        Repository-->>Service: Created document
-        Service-->>Client: 201 Created
-    else Duplicate document
-        Service-->>Client: 409 Conflict
-    end
+    Client->>Embedding: POST /embed-document/{id}
+    Embedding->>Eureka: Locate DOCUMENT-SERVICE
+    Eureka-->>Embedding: Service instance information
+    Embedding->>Document: GET /documents/{id}
+    Document-->>Embedding: Document JSON
+    Embedding->>Embedding: Generate 384-dimensional embedding
+    Embedding-->>Client: Embedding response
 ```
+
+### 4.7 Planned Architecture Extensions
+
+The current implementation establishes the Document Service, Embedding Service and service discovery.
+
+Further planned components include:
+
+- Search Service for similarity search orchestration.
+- Vector database integration using ChromaDB.
+- API Gateway for a unified external API.
+
+These components are not part of the currently implemented LAB3 integration.
 
 ## 5. API Documentation
 
@@ -524,29 +527,178 @@ When Redis cannot be accessed, the application bypasses it and reads directly fr
 | Pydantic | Request validation and data models |
 | SQLAlchemy | ORM and database access |
 | SQLite | Persistent document storage |
-| Redis | Cache |
+| Redis | Cache for document retrieval |
 | redis-py | Python Redis client |
-| Docker | Running Redis locally |
-| pytest | Automated tests |
+| Sentence Transformers | Loading and executing the embedding model |
+| all-MiniLM-L6-v2 | Text embedding model generating 384-dimensional vectors |
+| py-eureka-client | Registering services and discovering other services |
+| Eureka | Service registry and discovery |
+| Docker | Running Redis and Eureka locally |
+| Uvicorn | ASGI server used to run FastAPI applications |
+| HTTPX | HTTP client used in automated tests |
+| pytest | Automated testing framework |
 
 ### 9.2 Dependencies
 
-Install the project dependencies from the repository root:
+The project uses separate requirements files for each microservice.
+
+Install Document Service dependencies:
 
 ```powershell
-.\.venv\Scripts\python.exe -m pip install -r .\document-service\requirements.txt
+.\\.venv\\Scripts\\python.exe -m pip install -r .\\document-service\\requirements.txt
 ```
 
-The main LAB2 dependencies include SQLAlchemy and redis-py.
+Install Embedding Service dependencies:
+
+```powershell
+.\\.venv\\Scripts\\python.exe -m pip install -r .\\embedding-service\\requirements.txt
+```
+
+The Embedding Service requires Sentence Transformers and its machine learning dependencies. The embedding model is downloaded automatically when the application loads it for the first time.
 
 ### 9.3 Starting Redis
 
-The project uses Redis 7 in a Docker container.
+The Document Service uses Redis 7 as its cache.
 
-Create the container for the first time:
+Create and start the Redis container for the first time:
 
 ```powershell
 docker run --name lab2-redis -p 127.0.0.1:6379:6379 -d redis:7-alpine
 ```
 
-If the container already exists, start
+If the container already exists, start it:
+
+```powershell
+docker start lab2-redis
+```
+
+Check whether Redis is running:
+
+```powershell
+docker ps
+```
+
+Test the Redis connection:
+
+```powershell
+docker exec lab2-redis redis-cli ping
+```
+
+The expected response is:
+
+```text
+PONG
+```
+
+### 9.4 Starting Eureka
+
+Eureka provides service registration and discovery for the microservices.
+
+The LAB3 support files are located in:
+
+```text
+aa/lab3-support/lab3-support
+```
+
+Start Eureka using Docker Compose:
+
+```powershell
+Set-Location .\\aa\\lab3-support\\lab3-support
+docker compose up -d
+```
+
+The Eureka dashboard is available at:
+
+```text
+http://localhost:8761
+```
+
+After starting both microservices, their registered instances should be visible in the Eureka dashboard.
+
+To stop Eureka:
+
+```powershell
+docker compose down
+```
+
+### 9.5 Running Document Service
+
+Run the Document Service from the repository root:
+
+```powershell
+$env:EUREKA_SERVER_URL="http://127.0.0.1:8761"
+$env:SERVICE_NAME="DOCUMENT-SERVICE"
+$env:SERVICE_PORT="8000"
+
+.\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --app-dir .\\document-service --host 127.0.0.1 --port 8000 --reload
+```
+
+The service is available at:
+
+```text
+http://127.0.0.1:8000
+```
+
+Interactive API documentation:
+
+```text
+http://127.0.0.1:8000/docs
+```
+
+### 9.6 Running Embedding Service
+
+Run the Embedding Service in a separate terminal from the repository root:
+
+```powershell
+$env:EUREKA_SERVER_URL="http://127.0.0.1:8761"
+$env:SERVICE_NAME="EMBEDDING-SERVICE"
+$env:SERVICE_PORT="8001"
+
+.\\.venv\\Scripts\\python.exe -m uvicorn app.main:app --app-dir .\\embedding-service --host 127.0.0.1 --port 8001 --reload
+```
+
+During application startup, the Sentence Transformers model is loaded.
+
+The service is available at:
+
+```text
+http://127.0.0.1:8001
+```
+
+Interactive API documentation:
+
+```text
+http://127.0.0.1:8001/docs
+```
+
+### 9.7 Service Configuration
+
+The microservices use environment variables to configure their Eureka connection and registration.
+
+| Variable | Purpose | Default value |
+|---|---|---|
+| EUREKA_SERVER_URL | Eureka server address | http://127.0.0.1:8761 |
+| SERVICE_NAME | Logical service name | Service-specific name |
+| SERVICE_PORT | Service registration port | Service-specific port |
+| INSTANCE_IP | Registered instance IP address | 127.0.0.1 |
+| INSTANCE_HOST | Registered instance hostname | localhost |
+
+The services register themselves during application startup and unregister when the application shuts down.
+
+### 9.8 Running Automated Tests
+
+The Document Service tests can be executed with:
+
+```powershell
+.\\.venv\\Scripts\\python.exe -m pytest .\\document-service\\tests -v
+```
+
+The Embedding Service tests can be executed with:
+
+```powershell
+.\\.venv\\Scripts\\python.exe -m pytest .\\embedding-service\\tests -v
+```
+
+The tests verify API behavior, input validation, service lifecycle, embedding generation and service-to-service communication using test doubles.
+
+The integration endpoint is tested independently using a fake Eureka client. Manual integration testing is also performed with the actual Eureka server and both running microservices.

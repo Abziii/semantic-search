@@ -1,0 +1,7 @@
+
+fastapi
+uvicorn[standard]
+sentence-transformers
+py-eureka-client==0.13.3
+httpx
+pytest
