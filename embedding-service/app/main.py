@@ -133,19 +133,10 @@ def create_app(
                 detail="Document Service returned an error",
             )
 
-        except (URLError, TimeoutError) as error:
-            import traceback
-
-            print("=== EUREKA COMMUNICATION ERROR ===")
-            print("Error type:", type(error))
-            print("Error args:", error.args)
-            print("Error reason:", getattr(error, "reason", None))
-            traceback.print_exc()
-            print("==================================")
-
+        except (URLError, TimeoutError):
             raise HTTPException(
                 status_code=503,
-                detail=f"Document Service is unavailable: {error!r}",
+                detail="Document Service is unavailable",
             )
 
         except Exception as error:

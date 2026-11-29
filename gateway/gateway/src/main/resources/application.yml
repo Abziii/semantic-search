@@ -1,0 +1,54 @@
+
+server:
+  port: 8080
+
+spring:
+  application:
+    name: API-GATEWAY
+
+  cloud:
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: false
+
+          routes:
+            - id: document-service
+              uri: lb://DOCUMENT-SERVICE
+              predicates:
+                - Path=/api/documents/**
+              filters:
+                - StripPrefix=1
+                - AddResponseHeader=X-Gateway, lab4
+
+            - id: embedding-service
+              uri: lb://EMBEDDING-SERVICE
+              predicates:
+                - Path=/api/embed/**
+              filters:
+                - StripPrefix=1
+                - AddResponseHeader=X-Gateway, lab4
+
+            - id: embedding-document-service
+              uri: lb://EMBEDDING-SERVICE
+              predicates:
+                - Path=/api/embed-document/**
+              filters:
+                - StripPrefix=1
+                - AddResponseHeader=X-Gateway, lab4
+
+          httpclient:
+            connect-timeout: 5000
+            response-timeout: 10s
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka/
+    register-with-eureka: true
+    fetch-registry: true
+
+  instance:
+    prefer-ip-address: true
